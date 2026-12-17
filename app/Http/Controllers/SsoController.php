@@ -50,6 +50,8 @@ class SsoController extends Controller
             || !is_string($request->query('code')) || $request->has('error')) {
             return $this->failure($request, 'SSO gagal atau sesi kedaluwarsa. Hubungi Administrator / IT.');
         }
+        $stage = 'token_exchange';
+        $reason = null;
         try {
             $token = Http::asForm()->withOptions(['connect_timeout' => 5])->timeout(15)->withOptions(['allow_redirects' => false])
                 ->post($this->endpoint('token'), [
@@ -60,6 +62,7 @@ class SsoController extends Controller
             if (!is_string($token) || $token === '') {
                 throw new \UnexpectedValueException('Missing token');
             }
+            $stage = 'graph_identity';
             $identity = Http::withToken($token)->acceptJson()->withOptions(['connect_timeout' => 5])->timeout(15)
                 ->withOptions(['allow_redirects' => false])->get('https://graph.microsoft.com/v1.0/me', [
                     '$select' => 'id,displayName,userPrincipalName,mail,jobTitle,department,employeeId,officeLocation,mobilePhone,businessPhones',
@@ -68,9 +71,11 @@ class SsoController extends Controller
             $principal = strtolower(trim((string) ($identity['userPrincipalName'] ?? '')));
             $tenant = strtolower(config('services.azure.tenant'));
             if (!Str::isUuid($objectId) || !filter_var($principal, FILTER_VALIDATE_EMAIL) || strlen($principal) > 255) {
+                $reason = 'invalid_directory_identity';
                 throw new \UnexpectedValueException('Invalid directory identity');
             }
-            $user = DB::transaction(function () use ($tenant, $objectId, $principal) {
+            $stage = 'account_provision';
+            $user = DB::transaction(function () use ($tenant, $objectId, $principal, &$reason) {
                 $user = User::where('sso_tenant_id', $tenant)->where('sso_object_id', $objectId)->lockForUpdate()->first();
                 if ($user) {
                     return $user;
@@ -79,6 +84,7 @@ class SsoController extends Controller
                 $candidate = User::where('email', $principal)->lockForUpdate()->first();
                 if ($candidate) {
                     if (!$candidate->sso_link_pending || $candidate->sso_object_id || $candidate->sso_tenant_id !== $tenant) {
+                        $reason = 'existing_account_not_enrolled';
                         throw new \UnexpectedValueException('Account requires explicit SSO enrollment');
                     }
                     $candidate->update(['sso_object_id' => $objectId, 'sso_link_pending' => false]);
@@ -98,7 +104,9 @@ class SsoController extends Controller
             if (!$user->is_active) {
                 return $this->failure($request, 'Akun tidak aktif. Hubungi Administrator / IT.');
             }
+            $stage = 'profile_sync';
             $profiles->sync($user, $identity, $token);
+            $stage = 'session_login';
             Auth::login($user);
             $request->session()->regenerate();
             $user->update(['last_login' => now(), 'login_counter' => (int) $user->login_counter + 1]);
@@ -106,7 +114,23 @@ class SsoController extends Controller
             $request->session()->forget('url.intended');
             return redirect()->route('home');
         } catch (\Throwable $exception) {
-            Log::warning('SSO sign-in failed.', ['exception_class' => get_class($exception)]);
+            // Provider messages, SQL, tokens, authorization codes and profile values must never be logged.
+            $context = ['stage' => $stage, 'exception_class' => get_class($exception)];
+            if ($reason) {
+                $context['reason'] = $reason;
+            }
+            if ($exception instanceof \Illuminate\Http\Client\RequestException) {
+                $context['http_status'] = $exception->response->status();
+                $providerError = $exception->response->json('error.code') ?? $exception->response->json('error');
+                if (is_string($providerError) && preg_match('/^[A-Za-z0-9_.-]{1,100}$/', $providerError)) {
+                    $context['provider_error'] = $providerError;
+                }
+            }
+            if ($exception instanceof \Illuminate\Database\QueryException) {
+                $context['sql_state'] = $exception->errorInfo[0] ?? null;
+                $context['database_error_code'] = $exception->errorInfo[1] ?? null;
+            }
+            Log::warning('SSO sign-in failed.', $context);
             return $this->failure($request, 'SSO gagal. Hubungi Administrator / IT untuk pemeriksaan akun dan konfigurasi.');
         }
     }

@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Models\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
 
@@ -99,6 +100,24 @@ class SsoAccessTest extends TestCase
         $this->completeSso()->assertRedirect(route('home'));
         $this->assertSame('Admin', $user->fresh()->role);
         $this->assertSame(1, User::count());
+    }
+
+    public function test_token_failure_is_diagnosed_without_logging_secrets_or_creating_accounts(): void
+    {
+        Log::spy();
+        Http::fake(['*' => Http::response([
+            'error' => 'invalid_client',
+            'error_description' => 'Provider detail that must not be logged: test-secret test-code',
+        ], 401)]);
+        $this->completeSso()->assertRedirect(route('auth.contact-admin'));
+        $this->assertSame(0, User::count());
+        $this->assertGuest();
+        Log::shouldHaveReceived('warning')->once()->with('SSO sign-in failed.', [
+            'stage' => 'token_exchange',
+            'exception_class' => \Illuminate\Http\Client\RequestException::class,
+            'http_status' => 401,
+            'provider_error' => 'invalid_client',
+        ]);
     }
 
     public function test_email_match_does_not_automatically_inherit_admin(): void
