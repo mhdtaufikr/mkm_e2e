@@ -15,7 +15,11 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
-        // $schedule->command('inspire')->hourly();
+        $schedule->command('ledger:sync')
+            ->cron(config('ledger.schedule', '5 7 * * *'))
+            ->timezone(config('ledger.timezone', 'Asia/Jakarta'))
+            ->withoutOverlapping(180)
+            ->appendOutputTo(storage_path('logs/ledger-sync.log'));
     }
 
     /**

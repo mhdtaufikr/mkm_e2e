@@ -35,6 +35,11 @@ class User extends Authenticatable
      * @var array<string, string>
      */
     protected $casts = [
+        'is_active' => 'boolean',
+        'sso_link_pending' => 'boolean',
+        'business_phones' => 'array',
+        'organization_attributes' => 'array',
+        'profile_synced_at' => 'datetime',
         'email_verified_at' => 'datetime',
         'last_login' => 'datetime',
     ];
@@ -45,7 +50,7 @@ class User extends Authenticatable
      * @var array<string, string>
      */
     protected $attributes = [
-        'is_active' => 'active',
+        'is_active' => true,
     ];
 
     /**
@@ -56,6 +61,11 @@ class User extends Authenticatable
      */
     public function scopeActive($query)
     {
-        return $query->where('is_active', 'active');
+        return $query->where('is_active', true);
+    }
+
+    public function isAdmin(): bool
+    {
+        return $this->role === 'Admin';
     }
 }

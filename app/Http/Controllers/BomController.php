@@ -25,43 +25,68 @@ use App\Imports\MstBomsImport;
 class BomController extends Controller
 {
     public function index(Request $request)
-{
-    if ($request->ajax()) {
-        $data = MstBom::select([
-            'id',
-            'dest',
-            'model',
-            'bq',
-            'raw_material',
-            'after_press',
-            'after_welding',
-            'created_at',
-            'updated_at'
-        ]);
-        return DataTables::of($data)
-            ->addIndexColumn() // Adds a column for row numbers
-            ->make(true);
+    {
+        if (!$request->attributes->get('plant')['developed']) {
+            if ($request->ajax()) {
+                return response()->json(['data' => [], 'recordsTotal' => 0, 'recordsFiltered' => 0, 'draw' => (int) $request->input('draw')]);
+            }
+            return view('plants.pending', ['page' => 'Master BOM']);
+        }
+        if ($request->ajax()) {
+            $data = MstBom::select([
+                'id',
+                'dest',
+                'model',
+                'bq',
+                'raw_material',
+                'after_press',
+                'after_welding',
+                'created_at',
+                'updated_at',
+            ]);
+
+            return DataTables::of($data)
+                ->addIndexColumn()
+                ->make(true);
+        }
+
+        $summary = MstBom::query()
+            ->selectRaw('COUNT(*) AS total')
+            ->selectRaw('COUNT(DISTINCT dest) AS destinations')
+            ->selectRaw('COUNT(DISTINCT model) AS models')
+            ->selectRaw('COUNT(DISTINCT raw_material) AS raw_materials')
+            ->first();
+
+        return view('bom.index', compact('summary'));
     }
 
-    return view('bom.index');
-}
+    public function store(Request $request)
+    {
+        $validated = $request->validate([
+            'dest' => 'nullable|string|max:255',
+            'model' => 'required|string|max:255',
+            'bq' => 'required|integer|min:1',
+            'raw_material' => 'required|string|max:255',
+            'after_press' => 'required|string|max:255',
+            'after_welding' => 'required|string|max:255',
+        ]);
 
+        foreach (['dest', 'model', 'raw_material', 'after_press', 'after_welding'] as $field) {
+            $validated[$field] = trim((string) ($validated[$field] ?? ''));
+        }
+        $validated['bq'] = (int) $validated['bq'];
+        $validated['finish_good'] = $validated['after_welding'];
 
-public function store(Request $request)
-{
-    $validated = $request->validate([
-        'dest' => 'required|string|max:255',
-        'model' => 'required|string|max:255',
-        'bq' => 'required|integer|min:1',
-        'raw_material' => 'required|string|max:255',
-        'after_press' => 'required|string|max:255',
-        'after_welding' => 'required|string|max:255',
-    ]);
+        $bom = MstBom::firstOrCreate($validated);
+        if (!$bom->wasRecentlyCreated) {
+            return response()->json([
+                'message' => 'The same BOM relationship already exists.',
+                'errors' => ['duplicate' => ['The same BOM relationship already exists.']],
+            ], 422);
+        }
 
-    MstBom::create($validated);
-
-    return response()->json(['success' => 'BOM saved successfully.']);
-}
+        return response()->json(['success' => 'Master BOM was added successfully.'], 201);
+    }
 public function saveApiData()
 {
     // Get the current date for dynamic date range
@@ -95,14 +120,24 @@ public function saveApiData()
             $fullUrl = $url . '?' . http_build_query($queryParams);
             $headers = ['x-api-key' => '315f9f6eb55fd6db9f87c0c0862007e0615ea467'];
 
-            $response = Http::withHeaders($headers)->get($fullUrl);
+            $response = Http::withHeaders($headers)
+                ->timeout(60)
+                ->retry(2, 1000)
+                ->get($fullUrl);
 
-            if ($response->successful()) {
-                $data = $response->json()['data'];
+            if (!$response->successful()) {
+                throw new \RuntimeException(
+                    'Mile API request failed for '.$location['location_name'].' '.$type.
+                    ' with HTTP '.$response->status()
+                );
+            }
 
-                DB::beginTransaction();
-                try {
-                    foreach ($data as $order) {
+            $payload = $response->json();
+            $data = $payload['data'] ?? [];
+
+            DB::beginTransaction();
+            try {
+                foreach ($data as $order) {
                         if (strtoupper($order['status']) === 'ONGOING') continue;
 
                         $existingInventory = Inventory::where('id_api', $order['_id'])->first();
@@ -177,14 +212,12 @@ public function saveApiData()
                                 'updated_at' => now(),
                             ]);
                         }
-                    }
-
-                    DB::commit();
-                } catch (\Exception $e) {
-                    DB::rollBack();
-                    dd($e);
-                    return response()->json(['error' => 'Data saving failed: ' . $e->getMessage()], 500);
                 }
+
+                DB::commit();
+            } catch (\Throwable $e) {
+                DB::rollBack();
+                throw $e;
             }
         }
     }
@@ -645,22 +678,50 @@ $materials = InventoryItem::join('inventories', 'inventory_items.inventory_id', 
     return response()->json(['success' => 'Data for L306 processed and stored successfully']);
 }
 
-public function template()
-{
-    return Excel::download(new MstBomsExport, 'mst_boms_template.xlsx');
-}
-
-public function upload(Request $request)
+    public function template()
     {
-        // Validate the uploaded file
-        $request->validate([
-            'file' => 'required|mimes:xlsx,xls,csv',
+        return Excel::download(new MstBomsExport(true), 'template_import_master_bom.xlsx');
+    }
+
+    public function export()
+    {
+        return Excel::download(new MstBomsExport, 'master_bom_'.now()->format('Ymd_His').'.xlsx');
+    }
+
+    public function upload(Request $request)
+    {
+        $validated = $request->validate([
+            'file' => 'required|file|mimes:xlsx,xls,csv|max:10240',
         ]);
 
-        // Process the import
-        Excel::import(new MstBomsImport, $request->file('file'));
+        $import = new MstBomsImport;
 
-        return back()->with('success', 'Data imported successfully!');
+        try {
+            Excel::import($import, $validated['file']);
+        } catch (\Throwable $exception) {
+            report($exception);
+
+            return back()->with('error', 'The import could not be processed. Make sure the file uses the Master BOM template.');
+        }
+
+        $invalidRows = $import->failures()->count();
+        $message = $import->importedCount().' rows added';
+        if ($import->duplicateCount() > 0) {
+            $message .= ', '.$import->duplicateCount().' duplicates skipped';
+        }
+        if ($invalidRows > 0) {
+            $message .= ', '.$invalidRows.' invalid rows';
+        }
+
+        $response = back()->with('success', $message.'.');
+        if ($invalidRows > 0) {
+            $details = $import->failures()->take(5)->map(function ($failure) {
+                return 'Row '.$failure->row().': '.implode(', ', $failure->errors());
+            })->values()->all();
+            $response->with('warning', $details);
+        }
+
+        return $response;
     }
 
 }

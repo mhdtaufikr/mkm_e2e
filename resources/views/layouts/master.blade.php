@@ -6,9 +6,20 @@
         <meta name="viewport" content="width=device-width, initial-scale=1, shrink-to-fit=no" />
         <meta name="description" content="" />
         <meta name="author" content="" />
-        <title>MKM Stamping Tabulasi</title>
+        <title>MKM {{ $currentPlant['name'] }} Ledger</title>
         <link href="{{asset('assets/css/styles.css')}}" rel="stylesheet" />
         <link rel="icon" href="{{ asset('assets/img/mkm_logo.png') }}">
+        <style>
+            .main-topbar-content {
+                display: flex;
+                min-width: 0;
+                min-height: 100vh;
+                padding-top: 3.625rem;
+                flex-direction: column;
+            }
+            .main-topbar-content > main { flex: 1 0 auto; min-width: 0; }
+            .main-topbar-content > .footer-admin { margin-top: auto; }
+        </style>
 
         <!-- PWA  -->
         <meta name="theme-color" content="rgba(0, 103, 127, 1)"/>
@@ -72,11 +83,9 @@
 
     </head>
 
-    <body class="nav-fixed sidenav-toggled">
+    <body class="nav-fixed">
         @include('layouts.includes._topbar')
-            <div id="layoutSidenav">
-                @include('layouts.includes._sidebar')
-                    <div id="layoutSidenav_content">
+            <div id="layoutMainContent" class="main-topbar-content">
                         @if (session('password'))
                         <script>
                             window.onload = function() {
@@ -95,7 +104,6 @@
                                 </div>
                             </div>
                         </footer>
-                    </div>
             </div>
         <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.0.1/dist/js/bootstrap.bundle.min.js" crossorigin="anonymous"></script>
         <script src={{asset('assets/js/scripts.js')}} ></script>
@@ -116,39 +124,7 @@
             console.error("Service workers are not supported.");
         }
         </script>
-        <!-- Change Password Modal -->
-    <div class="modal fade" id="changePasswordModal" tabindex="-1" aria-labelledby="changePasswordModalLabel" aria-hidden="true">
-        <div class="modal-dialog">
-        <div class="modal-content">
-            <div class="modal-header">
-            <h5 class="modal-title" id="changePasswordModalLabel">Change Password</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-            </div>
-            <form method="POST" action="{{ route('changePassword') }}">
-            @csrf
-            <div class="modal-body">
-                <div class="mb-3">
-                <label for="oldPassword" class="form-label">Old Password</label>
-                <input type="password" class="form-control" id="oldPassword" name="old_password" required>
-                </div>
-                <div class="mb-3">
-                <label for="newPassword" class="form-label">New Password</label>
-                <input type="password" class="form-control" id="newPassword" name="new_password" required>
-                </div>
-                <div class="mb-3">
-                <label for="confirmPassword" class="form-label">Confirm New Password</label>
-                <input type="password" class="form-control" id="confirmPassword" name="new_password_confirmation" required>
-                </div>
-            </div>
-            <div class="modal-footer">
-                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">Close</button>
-                <button type="submit" class="btn btn-primary">Change Password</button>
-            </div>
-            </form>
-        </div>
-        </div>
-    </div>
-    <!-- Loader Spinner -->
+        <!-- Loader Spinner -->
 <div id="loader" style="display: none; position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(255, 255, 255, 0.8); z-index: 9999; align-items: center; justify-content: center;">
     <div class="spinner-border text-primary" role="status">
         <span class="visually-hidden">Loading...</span>
