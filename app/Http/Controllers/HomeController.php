@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 use DB;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Http\Request;
 use Yajra\DataTables\DataTables;
 
@@ -181,8 +182,8 @@ class HomeController extends Controller
             }
         }
 
-        $lastImport = DB::table('inventory_items')->max('created_at');
-        $lastImportLabel = '-';
+        $lastImport = Cache::get('ledger.last_api_sync_at');
+        $lastImportLabel = 'Belum tercatat';
         if ($lastImport) {
             $lastImportLabel = Carbon::parse($lastImport, 'UTC')
                 ->timezone(config('ledger.timezone', 'Asia/Jakarta'))
@@ -207,7 +208,7 @@ class HomeController extends Controller
                 ? Carbon::parse($snapshotDates[0])->format('d M Y')
                 : 'Snapshot dates differ',
             'snapshot_consistent' => count($snapshotDates) === 1,
-            'schedule_label' => config('ledger.schedule_label', 'Daily at 07:05 WIB'),
+            'schedule_label' => config('ledger.schedule_label', 'Setiap 30 menit (WIB)'),
         ];
     }
 
