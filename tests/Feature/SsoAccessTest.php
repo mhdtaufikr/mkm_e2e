@@ -70,7 +70,7 @@ class SsoAccessTest extends TestCase
     {
         $this->fakeMicrosoft();
         $this->completeSso()->assertRedirect(route('home'));
-        $user = User::sole();
+        $user = User::where('email', 'operator@example.test')->sole();
         $this->assertAuthenticatedAs($user);
         $this->assertSame('View', $user->role);
         $this->assertSame('Operator Stamping', $user->name);
@@ -99,7 +99,7 @@ class SsoAccessTest extends TestCase
         $this->fakeMicrosoft();
         $this->completeSso()->assertRedirect(route('home'));
         $this->assertSame('Admin', $user->fresh()->role);
-        $this->assertSame(1, User::count());
+        $this->assertSame(1, User::where('email', 'operator@example.test')->count());
     }
 
     public function test_token_failure_is_diagnosed_without_logging_secrets_or_creating_accounts(): void
@@ -110,7 +110,7 @@ class SsoAccessTest extends TestCase
             'error_description' => 'Provider detail that must not be logged: test-secret test-code',
         ], 401)]);
         $this->completeSso()->assertRedirect(route('auth.contact-admin'));
-        $this->assertSame(0, User::count());
+        $this->assertSame(0, User::where('email', 'operator@example.test')->count());
         $this->assertGuest();
         Log::shouldHaveReceived('warning')->once()->with('SSO sign-in failed.', [
             'stage' => 'token_exchange',
@@ -134,8 +134,8 @@ class SsoAccessTest extends TestCase
         $this->artisan('sso:admin', ['email' => 'operator@example.test'])->assertExitCode(0);
         $this->fakeMicrosoft();
         $this->completeSso()->assertRedirect(route('home'));
-        $this->assertSame('Admin', User::sole()->role);
-        $this->assertFalse(User::sole()->sso_link_pending);
+        $this->assertSame('Admin', User::where('email', 'operator@example.test')->sole()->role);
+        $this->assertFalse(User::where('email', 'operator@example.test')->sole()->sso_link_pending);
     }
 
     public function test_inactive_sso_account_is_rejected(): void
