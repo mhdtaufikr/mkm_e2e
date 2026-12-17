@@ -14,8 +14,9 @@ class ExampleTest extends TestCase
      */
     public function test_example()
     {
+        config(['services.azure.enabled' => false]);
         $response = $this->get('/');
 
-        $response->assertStatus(200);
+        $response->assertRedirect(route('auth.contact-admin'));
     }
 }

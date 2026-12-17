@@ -1,0 +1,175 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Models\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Storage;
+use Tests\TestCase;
+
+class SsoAccessTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private $tenant = '11111111-1111-4111-8111-111111111111';
+    private $objectId = '22222222-2222-4222-8222-222222222222';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        config(['services.azure.enabled' => true, 'services.azure.tenant' => $this->tenant,
+            'services.azure.client_id' => 'test-client', 'services.azure.client_secret' => 'test-secret',
+            'services.azure.redirect' => 'http://localhost/mkm_e2e/public/auth/azure/callback',
+            'services.azure.section_attribute' => 'onPremisesExtensionAttributes.extensionAttribute1']);
+        Storage::fake('local');
+    }
+
+    private function fakeMicrosoft(): void
+    {
+        $image = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+j6WQAAAAASUVORK5CYII=');
+        Http::fake(function ($request) use ($image) {
+            if (strpos($request->url(), '/token') !== false) {
+                return Http::response(['access_token' => 'test-token']);
+            }
+            if (strpos($request->url(), '/photo/') !== false) {
+                return Http::response($image, 200, ['Content-Type' => 'image/png']);
+            }
+            return Http::response(['id' => $this->objectId, 'userPrincipalName' => 'operator@example.test',
+                'mail' => 'operator@example.test', 'displayName' => 'Operator Stamping', 'department' => 'Production',
+                'jobTitle' => 'Operator', 'employeeId' => '12345', 'officeLocation' => 'Stamping',
+                'mobilePhone' => '0812345', 'businessPhones' => ['021123'],
+                'onPremisesExtensionAttributes' => ['extensionAttribute1' => 'Press'],
+                'employeeOrgData' => ['division' => 'Manufacturing']]);
+        });
+    }
+
+    private function completeSso()
+    {
+        return $this->withSession(['sso' => ['state' => 'valid-state', 'verifier' => 'test-verifier', 'started' => time()]])
+            ->get('/auth/azure/callback?state=valid-state&code=test-code');
+    }
+
+    private function account(array $attributes = []): User
+    {
+        return User::factory()->create(array_merge(['username' => 'test-user', 'role' => 'View', 'is_active' => true], $attributes));
+    }
+
+    public function test_root_starts_stateful_pkce_login(): void
+    {
+        $response = $this->get('/');
+        $response->assertRedirect();
+        parse_str(parse_url($response->headers->get('Location'), PHP_URL_QUERY), $query);
+        $this->assertSame(session('sso.state'), $query['state']);
+        $this->assertSame('S256', $query['code_challenge_method']);
+        $this->assertSame(config('services.azure.redirect'), $query['redirect_uri']);
+    }
+
+    public function test_sso_creates_view_and_syncs_profile_and_private_avatar(): void
+    {
+        $this->fakeMicrosoft();
+        $this->completeSso()->assertRedirect(route('home'));
+        $user = User::sole();
+        $this->assertAuthenticatedAs($user);
+        $this->assertSame('View', $user->role);
+        $this->assertSame('Operator Stamping', $user->name);
+        $this->assertSame('operator@example.test', $user->username);
+        $this->assertSame('Production', $user->department);
+        $this->assertSame('Press', $user->section);
+        $this->assertSame('12345', $user->employee_id);
+        Storage::disk('local')->assertExists($user->avatar_path);
+        $this->get('/profile/avatar')->assertOk()->assertHeader('Cache-Control', 'no-store, private');
+        $this->assertStringNotContainsString('test-token', $user->toJson());
+    }
+
+    public function test_state_mismatch_and_replayed_callback_do_not_contact_microsoft(): void
+    {
+        Http::fake();
+        $this->withSession(['sso' => ['state' => 'correct', 'verifier' => 'x', 'started' => time()]])
+            ->get('/auth/azure/callback?state=wrong&code=code')->assertRedirect(route('auth.contact-admin'));
+        $this->get('/auth/azure/callback?state=correct&code=code')->assertRedirect(route('auth.contact-admin'));
+        Http::assertNothingSent();
+        $this->assertGuest();
+    }
+
+    public function test_existing_sso_admin_retains_role_and_does_not_duplicate(): void
+    {
+        $user = $this->account(['email' => 'operator@example.test', 'role' => 'Admin', 'sso_tenant_id' => $this->tenant, 'sso_object_id' => $this->objectId]);
+        $this->fakeMicrosoft();
+        $this->completeSso()->assertRedirect(route('home'));
+        $this->assertSame('Admin', $user->fresh()->role);
+        $this->assertSame(1, User::count());
+    }
+
+    public function test_email_match_does_not_automatically_inherit_admin(): void
+    {
+        $user = $this->account(['email' => 'operator@example.test', 'role' => 'Admin']);
+        $this->fakeMicrosoft();
+        $this->completeSso()->assertRedirect(route('auth.contact-admin'));
+        $this->assertGuest();
+        $this->assertNull($user->fresh()->sso_object_id);
+    }
+
+    public function test_explicit_admin_enrollment_can_bind_on_next_sso(): void
+    {
+        $this->artisan('sso:admin', ['email' => 'operator@example.test'])->assertExitCode(0);
+        $this->fakeMicrosoft();
+        $this->completeSso()->assertRedirect(route('home'));
+        $this->assertSame('Admin', User::sole()->role);
+        $this->assertFalse(User::sole()->sso_link_pending);
+    }
+
+    public function test_inactive_sso_account_is_rejected(): void
+    {
+        $this->account(['email' => 'operator@example.test', 'sso_tenant_id' => $this->tenant, 'sso_object_id' => $this->objectId, 'is_active' => false]);
+        $this->fakeMicrosoft();
+        $this->completeSso()->assertRedirect(route('auth.contact-admin'));
+        $this->assertGuest();
+    }
+
+    public function test_view_is_blocked_from_all_admin_entry_points(): void
+    {
+        $this->actingAs($this->account());
+        foreach (['/bom', '/bom/export', '/bom/template', '/user', '/api', '/data', '/L302', '/L305', '/L310', '/L306'] as $url) {
+            $this->get($url)->assertForbidden();
+        }
+        $this->post('/bom/store', [])->assertForbidden();
+        $this->post('/bom/upload', [])->assertForbidden();
+        $this->patch('/user/1', ['role' => 'Admin', 'is_active' => 1])->assertForbidden();
+    }
+
+    public function test_engine_does_not_read_or_mutate_stamping_data(): void
+    {
+        $this->actingAs($this->account(['role' => 'Admin']));
+        foreach (['/home', '/monitoring', '/bom'] as $url) {
+            $this->get($url.'?plant=engine')->assertOk()->assertSee('belum dikembangkan');
+        }
+        $this->getJson('/home/data?plant=engine')->assertOk()->assertJsonPath('meta.total', 0);
+        $this->post('/bom/store?plant=engine')->assertStatus(409);
+        $this->post('/bom/upload?plant=engine')->assertStatus(409);
+        $this->get('/bom/export?plant=engine')->assertStatus(409);
+        $this->get('/home?plant=unknown')->assertStatus(422);
+    }
+
+    public function test_view_menu_and_plant_switch_and_revoked_session(): void
+    {
+        $user = $this->account();
+        $this->actingAs($user)->get('/home?plant=engine')->assertOk()->assertDontSee('Master BOM')->assertDontSee('Akses Pengguna');
+        $this->post('/plant', ['plant' => 'engine'])->assertRedirect(route('home', ['plant' => 'engine']));
+        $this->assertSame('engine', session('plant'));
+        $user->update(['is_active' => false]);
+        $this->get('/home')->assertRedirect(route('auth.contact-admin'));
+        $this->assertGuest();
+    }
+
+    public function test_admin_can_manage_only_supported_roles(): void
+    {
+        $admin = $this->account(['role' => 'Admin']);
+        $view = $this->account(['username' => 'viewer']);
+        $this->actingAs($admin)->patch('/user/'.$view->id, ['role' => 'Admin', 'is_active' => 1])->assertRedirect();
+        $this->assertSame('Admin', $view->fresh()->role);
+        $this->patchJson('/user/'.$view->id, ['role' => 'IT', 'is_active' => 1])->assertUnprocessable();
+        $this->patch('/user/'.$admin->id, ['role' => 'View', 'is_active' => 0])->assertSessionHasErrors('user');
+        $this->assertSame('Admin', $admin->fresh()->role);
+    }
+}

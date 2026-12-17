@@ -1,3 +1,13 @@
+## MKM E2E SSO (local)
+
+Open `http://localhost/mkm_e2e/public/` to sign in with Microsoft. Set the Azure values from `.env.example` and register the exact callback `/auth/azure/callback` as a Web redirect URI in the same Azure application. Microsoft Graph delegated `User.Read` is required.
+
+Run `php artisan migrate`, then enroll the first Admin with `php artisan sso:admin user@ptmkm.co.id`. Existing accounts require explicit enrollment before their first SSO binding. New Microsoft identities automatically receive View access; Admin can change roles in **Akses Pengguna** (`/user`).
+
+Set `SSO_SECTION_ATTRIBUTE` to the actual company directory field (for example `onPremisesExtensionAttributes.extensionAttribute1`). Unmapped or missing section data stays empty. Profile/avatar sync runs on sign-in; avatars are served through authenticated `/profile/avatar`.
+
+The plant selector uses `config/plants.php`: Stamping uses the existing ledger/BOM; Engine shows a pending page and cannot read or modify Stamping data. Tests use SQLite in memory.
+
 <p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400"></a></p>
 
 <p align="center">
