@@ -15,6 +15,7 @@ use App\Models\MstBeginningStock;
 use Illuminate\Support\Facades\Http;
 use Yajra\DataTables\Facades\DataTables;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Cache;
 
 use App\Exports\MstBomsExport;
 use Maatwebsite\Excel\Facades\Excel;
@@ -221,6 +222,9 @@ public function saveApiData()
             }
         }
     }
+
+    // Record successful API pulls even when every order was already imported.
+    Cache::forever('ledger.last_api_sync_at', now()->toIso8601String());
 
     return response()->json(['success' => 'Data saved successfully']);
 }
