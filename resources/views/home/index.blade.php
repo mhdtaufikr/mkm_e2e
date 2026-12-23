@@ -24,15 +24,31 @@
         animation: flow-shimmer 1.35s infinite;
     }
     @keyframes flow-shimmer { to { background-position: -200% 0; } }
+    .ledger-stage-row { display:grid; grid-template-columns:repeat(var(--ledger-stages),minmax(165px,1fr)); gap:1px; }
+    @media (max-width:767px) { .ledger-stage-row { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 </style>
 
 @php
     $stageToneClasses = [
         'emerald' => ['bg' => 'tw-bg-emerald-50', 'text' => 'tw-text-emerald-700', 'icon' => 'tw-bg-emerald-100', 'border' => 'tw-border-emerald-200'],
         'amber' => ['bg' => 'tw-bg-amber-50', 'text' => 'tw-text-amber-700', 'icon' => 'tw-bg-amber-100', 'border' => 'tw-border-amber-200'],
+        'cyan' => ['bg' => 'tw-bg-cyan-50', 'text' => 'tw-text-cyan-700', 'icon' => 'tw-bg-cyan-100', 'border' => 'tw-border-cyan-200'],
         'sky' => ['bg' => 'tw-bg-sky-50', 'text' => 'tw-text-sky-700', 'icon' => 'tw-bg-sky-100', 'border' => 'tw-border-sky-200'],
         'violet' => ['bg' => 'tw-bg-violet-50', 'text' => 'tw-text-violet-700', 'icon' => 'tw-bg-violet-100', 'border' => 'tw-border-violet-200'],
         'indigo' => ['bg' => 'tw-bg-indigo-50', 'text' => 'tw-text-indigo-700', 'icon' => 'tw-bg-indigo-100', 'border' => 'tw-border-indigo-200'],
+    ];
+    $formatQty = fn ($value) => $value === null ? '—' : number_format($value, 0, ',', '.');
+    $referencePaths = $currentPlant['code'] === 'stamping' ? [
+        ['Supplier / press', ['Supplier','L301','L302','Press','L305']],
+        ['Vendor / WIP', ['Vendor','L303','NOUBA L310 ↔ L305']],
+        ['WIP routing', ['L305','Hand Work (HW)','L310 / L306']],
+        ['Direct FG supply', ['L305 / NOUBA L310 / L331 / SL FRAME Fack B','L306']],
+    ] : [
+        ['Machining', ['SH / CC / CH / TG / TC / FC / EH / DC / FA / HARDENING','L403']],
+        ['Vendor process', ['SH','Vendor JML']],
+        ['Rear axle', ['RA','NOUBA Finished Goods']],
+        ['Assembly delivery', ['E/G ASSY','L402','Temporary FG','KRM']],
+        ['Assembly transfer', ['E/G ASSY','NOUBA Engine Plant']],
     ];
 @endphp
 
@@ -46,15 +62,17 @@
                     <span class="tw-h-2 tw-w-2 tw-rounded-full tw-bg-emerald-400 tw-shadow-[0_0_12px_rgba(52,211,153,.9)]"></span>
                     End-to-End Material Flow
                 </div>
-                <h1 class="tw-m-0 tw-text-3xl tw-font-bold tw-tracking-tight tw-text-white md:tw-text-4xl">MKM Stamping Ledger</h1>
+                <h1 class="tw-m-0 tw-text-3xl tw-font-bold tw-tracking-tight tw-text-white md:tw-text-4xl">MKM {{ $currentPlant['name'] }} Ledger</h1>
                 <p class="tw-mb-0 tw-mt-3 tw-max-w-2xl tw-text-sm tw-leading-6 tw-text-cyan-100/80 md:tw-text-base">
                     Monitor material movement from raw material to finished goods in one concise, actionable flow.
                 </p>
+                <a href="{{ route('iws.index', ['plant' => $currentPlant['code']]) }}" class="tw-mt-3 tw-inline-flex tw-rounded-lg tw-bg-white/10 tw-px-3 tw-py-2 tw-text-xs tw-font-bold tw-text-white tw-no-underline">All IWS locations &amp; transaction history →</a>
+                @if(auth()->user()->isAdmin())<a href="{{ route('iws.bom', ['plant'=>$currentPlant['code']]) }}" class="tw-mt-3 tw-inline-flex tw-rounded-lg tw-bg-white/10 tw-px-3 tw-py-2 tw-text-xs tw-font-bold tw-text-white tw-no-underline">BOM Review →</a>@endif
             </div>
             <div class="tw-grid tw-grid-cols-1 tw-gap-2 sm:tw-grid-cols-3 lg:tw-min-w-[610px]">
                 <div class="tw-rounded-2xl tw-border tw-border-white/10 tw-bg-white/10 tw-px-4 tw-py-3 tw-backdrop-blur">
-                    <p class="tw-m-0 tw-text-[11px] tw-font-semibold tw-uppercase tw-tracking-wider tw-text-cyan-100/70">Snapshot ledger</p>
-                    <p class="tw-mb-0 tw-mt-1 tw-text-sm tw-font-bold tw-text-white">{{ $dashboard['snapshot_date'] }}</p>
+                    <p class="tw-m-0 tw-text-[11px] tw-font-semibold tw-uppercase tw-tracking-wider tw-text-cyan-100/70">{{ $currentPlant['code']==='stamping' ? 'BOM snapshot' : 'Movement period' }}</p>
+                    <p class="tw-mb-0 tw-mt-1 tw-text-sm tw-font-bold tw-text-white">{{ $currentPlant['code']==='stamping' ? $dashboard['snapshot_date'] : $dashboard['movement_period'] }}</p>
                 </div>
                 <div class="tw-rounded-2xl tw-border tw-border-white/10 tw-bg-white/10 tw-px-4 tw-py-3 tw-backdrop-blur">
                     <p class="tw-m-0 tw-text-[11px] tw-font-semibold tw-uppercase tw-tracking-wider tw-text-cyan-100/70">Last API sync</p>
@@ -73,7 +91,7 @@
             <article class="tw-min-w-0 tw-rounded-2xl tw-border tw-border-slate-200 tw-bg-white tw-p-4 tw-shadow-soft sm:tw-p-5">
                 <div class="tw-flex tw-items-start tw-justify-between">
                     <div>
-                        <p class="tw-m-0 tw-text-xs tw-font-semibold tw-uppercase tw-tracking-wider tw-text-slate-400">Total BOM flows</p>
+                        <p class="tw-m-0 tw-text-xs tw-font-semibold tw-uppercase tw-tracking-wider tw-text-slate-400">Total material flows</p>
                         <p class="tw-mb-0 tw-mt-2 tw-text-3xl tw-font-bold tw-text-slate-900">{{ number_format($dashboard['total_rows']) }}</p>
                     </div>
                     <span class="tw-flex tw-h-10 tw-w-10 tw-items-center tw-justify-center tw-rounded-xl tw-bg-cyan-50 tw-text-cyan-700"><i class="fas fa-project-diagram"></i></span>
@@ -98,17 +116,17 @@
                     </div>
                     <span class="tw-flex tw-h-10 tw-w-10 tw-items-center tw-justify-center tw-rounded-xl tw-bg-emerald-50 tw-text-emerald-600"><i class="fas fa-shield-alt"></i></span>
                 </div>
-                <p class="tw-mb-0 tw-mt-3 tw-text-xs tw-text-slate-500">Every stage has zero or positive stock.</p>
+                <p class="tw-mb-0 tw-mt-3 tw-text-xs tw-text-slate-500">Confirmed flows with recorded nonnegative stock.</p>
             </article>
             <article class="tw-min-w-0 tw-rounded-2xl tw-border tw-border-slate-200 tw-bg-white tw-p-4 tw-shadow-soft sm:tw-p-5">
                 <div class="tw-flex tw-items-start tw-justify-between">
                     <div>
                         <p class="tw-m-0 tw-text-xs tw-font-semibold tw-uppercase tw-tracking-wider tw-text-slate-400">Finished good</p>
-                        <p class="tw-mb-0 tw-mt-2 tw-text-2xl tw-font-bold tw-text-indigo-700">{{ number_format($dashboard['stages']['l306']['stock'], 0, ',', '.') }}</p>
+                        <p class="tw-mb-0 tw-mt-2 tw-text-2xl tw-font-bold tw-text-indigo-700">{{ $formatQty($dashboard['finished']['stock']) }}</p>
                     </div>
                     <span class="tw-flex tw-h-10 tw-w-10 tw-items-center tw-justify-center tw-rounded-xl tw-bg-indigo-50 tw-text-indigo-600"><i class="fas fa-boxes"></i></span>
                 </div>
-                <p class="tw-mb-0 tw-mt-3 tw-text-xs tw-text-slate-500">Total ending balance at the L306 process.</p>
+                <p class="tw-mb-0 tw-mt-3 tw-text-xs tw-text-slate-500">{{ $dashboard['finished']['label'] }} · {{ $dashboard['finished']['source'] }}</p>
             </article>
         </section>
 
@@ -127,6 +145,8 @@
                     @endforeach
                 </div>
             </section>
+        @elseif($dashboard['pending_rows'] > 0)
+            <section class="tw-flex tw-items-center tw-gap-3 tw-rounded-2xl tw-border tw-border-amber-200 tw-bg-amber-50 tw-p-4 tw-text-amber-800"><i class="fas fa-exclamation-circle"></i><div><strong>{{ $dashboard['pending_rows'] }} flows require validation.</strong> Check the BOM relationship or available stock evidence.</div></section>
         @else
             <section class="tw-flex tw-items-center tw-gap-3 tw-rounded-2xl tw-border tw-border-emerald-200 tw-bg-emerald-50 tw-p-4 tw-text-emerald-800">
                 <span class="tw-flex tw-h-9 tw-w-9 tw-items-center tw-justify-center tw-rounded-xl tw-bg-emerald-100"><i class="fas fa-check-circle"></i></span>
@@ -141,27 +161,54 @@
                         <p class="tw-m-0 tw-text-xs tw-font-semibold tw-uppercase tw-tracking-wider tw-text-cyan-700">Flow overview</p>
                         <h2 class="tw-mb-0 tw-mt-1 tw-text-lg tw-font-bold tw-text-slate-900">Process summary</h2>
                     </div>
-                    <span class="tw-rounded-full tw-bg-slate-100 tw-px-3 tw-py-1 tw-text-xs tw-font-semibold tw-text-slate-500">Beg + Received − Supply</span>
+                    <span class="tw-rounded-full tw-bg-slate-100 tw-px-3 tw-py-1 tw-text-xs tw-font-semibold tw-text-slate-500">Beg / Received / Supply / Stock</span>
                 </div>
-                <div class="tw-grid tw-gap-3 md:tw-grid-cols-3 xl:tw-grid-cols-5">
-                    @foreach($dashboard['stages'] as $stage)
+                <div class="tw-mb-4 tw-rounded-xl tw-border tw-border-cyan-100 tw-bg-cyan-50/50 tw-p-3">
+                    <div class="tw-text-[10px] tw-font-bold tw-uppercase tw-tracking-wide tw-text-cyan-700">Reference process flow</div>
+                    <div class="tw-mt-2 tw-space-y-2">
+                        @foreach($referencePaths as $path)
+                            <div class="tw-flex tw-flex-wrap tw-items-center tw-gap-1.5 tw-text-[11px]">
+                                <span class="tw-w-28 tw-shrink-0 tw-font-semibold tw-text-slate-500">{{ $path[0] }}</span>
+                                @foreach($path[1] as $node)
+                                    <span class="tw-rounded-md tw-border tw-border-cyan-200 tw-bg-white tw-px-2 tw-py-1 tw-font-bold tw-text-cyan-800">{{ $node }}</span>
+                                    @if(!$loop->last)<span class="tw-font-bold tw-text-cyan-600">→</span>@endif
+                                @endforeach
+                            </div>
+                        @endforeach
+                    </div>
+                </div>
+                <div class="tw-space-y-4">
+                    @foreach($dashboard['lanes'] as $lane)
+                        <div>
+                        <h3 class="tw-mb-2 tw-text-[11px] tw-font-bold tw-uppercase tw-tracking-wide tw-text-slate-500">{{ $lane['name'] }}</h3>
+                        <div class="tw-grid tw-grid-cols-2 tw-gap-3 md:tw-grid-cols-3 2xl:tw-grid-cols-6">
+                    @foreach($lane['stages'] as $stageKey)
+                        @php($stage = $dashboard['stages'][$stageKey])
                         @php($tone = $stageToneClasses[$stage['tone']])
                         <div class="tw-relative tw-min-w-0 tw-rounded-2xl tw-border {{ $tone['border'] }} {{ $tone['bg'] }} tw-p-4">
                             <div class="tw-flex tw-items-center tw-justify-between">
                                 <span class="tw-rounded-lg {{ $tone['icon'] }} tw-px-2.5 tw-py-1 tw-text-xs tw-font-bold {{ $tone['text'] }}">{{ $stage['label'] }}</span>
                                 @if($stage['negative'] > 0)
                                     <span class="tw-rounded-full tw-bg-rose-100 tw-px-2 tw-py-1 tw-text-[10px] tw-font-bold tw-text-rose-600">{{ $stage['negative'] }} negative</span>
-                                @else
+                                @elseif($stage['stock'] !== null)
                                     <span class="tw-h-2.5 tw-w-2.5 tw-rounded-full tw-bg-emerald-400"></span>
+                                @else
+                                    <span class="tw-h-2.5 tw-w-2.5 tw-rounded-full tw-bg-slate-300"></span>
                                 @endif
                             </div>
                             <h3 class="tw-mb-0 tw-mt-3 tw-text-sm tw-font-bold tw-text-slate-800">{{ $stage['name'] }}</h3>
-                            <p class="tw-mb-0 tw-mt-1 tw-text-[11px] tw-text-slate-500">Total stock</p>
-                            <p class="tw-mb-0 tw-mt-0.5 tw-text-xl tw-font-bold {{ $stage['stock'] < 0 ? 'tw-text-rose-600' : 'tw-text-slate-900' }}">{{ number_format($stage['stock'], 0, ',', '.') }}</p>
+                            <p class="tw-mb-0 tw-mt-1 tw-text-[11px] tw-text-slate-500">{{ $stage['source'] }}</p>
+                            <p class="tw-mb-0 tw-mt-0.5 tw-text-xl tw-font-bold {{ $stage['stock'] < 0 ? 'tw-text-rose-600' : 'tw-text-slate-900' }}">{{ $formatQty($stage['stock']) }}</p>
                             <div class="tw-mt-3 tw-flex tw-justify-between tw-border-t tw-border-slate-900/5 tw-pt-2 tw-text-[10px] tw-text-slate-500">
-                                <span>In {{ number_format($stage['received'], 0, ',', '.') }}</span>
-                                <span>Out {{ number_format($stage['supply'], 0, ',', '.') }}</span>
+                                <span>In {{ $formatQty($stage['received']) }}</span>
+                                <span>Out {{ $formatQty($stage['supply']) }}</span>
                             </div>
+                            @if(isset($stage['stock_coverage']))<p class="tw-mb-0 tw-mt-1 tw-text-[10px] tw-text-slate-500">Stock records {{ $stage['stock_coverage'] }}</p>@endif
+                            @if(!empty($stage['transfer_qty']))<p class="tw-mb-0 tw-mt-1 tw-text-[10px] tw-font-semibold tw-text-cyan-700">Transfer references {{ $formatQty($stage['transfer_qty']) }}</p>@endif
+                            @if(!empty($stage['derived_supply']))<p class="tw-mb-0 tw-mt-1 tw-text-[10px] tw-font-semibold tw-text-amber-700">Receipt-derived supply {{ $formatQty($stage['derived_supply']) }}</p>@endif
+                        </div>
+                    @endforeach
+                        </div>
                         </div>
                     @endforeach
                 </div>
@@ -179,6 +226,13 @@
                     <li class="tw-flex tw-gap-2"><span class="tw-mt-1 tw-h-2 tw-w-2 tw-shrink-0 tw-rounded-full tw-bg-cyan-500"></span><span><strong class="tw-text-slate-800">{{ $dashboard['healthy_rows'] }}</strong> of {{ $dashboard['total_rows'] }} flows are in a healthy condition.</span></li>
                     <li class="tw-flex tw-gap-2"><span class="tw-mt-1 tw-h-2 tw-w-2 tw-shrink-0 tw-rounded-full {{ $dashboard['negative_rows'] > 0 ? 'tw-bg-rose-500' : 'tw-bg-emerald-500' }}"></span><span>{{ $dashboard['negative_rows'] > 0 ? 'Prioritize '.$dashboard['bottleneck']['label'].' because it has the most negative-stock warnings.' : 'No stock shortage has been identified across the process flow.' }}</span></li>
                     <li class="tw-flex tw-gap-2"><span class="tw-mt-1 tw-h-2 tw-w-2 tw-shrink-0 tw-rounded-full {{ $dashboard['snapshot_consistent'] ? 'tw-bg-emerald-500' : 'tw-bg-amber-500' }}"></span><span>{{ $dashboard['snapshot_consistent'] ? 'Snapshot dates are consistent across all ledgers.' : 'Snapshot dates differ across ledgers; run a full synchronization.' }}</span></li>
+                    <li class="tw-flex tw-gap-2"><span class="tw-mt-1 tw-h-2 tw-w-2 tw-shrink-0 tw-rounded-full tw-bg-amber-500"></span><span>{{ $dashboard['pending_rows'] }} flows require BOM or stock evidence review. IWS movements: {{ $dashboard['movement_period'] }}. Inventory snapshot: {{ $dashboard['stock_snapshot_at'] ?? 'Pending' }}.</span></li>
+                    @if($currentPlant['code']==='stamping')
+                        <li class="tw-flex tw-gap-2"><span class="tw-mt-1 tw-h-2 tw-w-2 tw-shrink-0 tw-rounded-full tw-bg-cyan-500"></span><span>The source warehouse previously labelled L310 was verified in the API as <strong>NOUBA L310</strong>. Warehouse L310 has its own ledger stage.</span></li>
+                    @else
+                        @php($delivery = collect($dashboard['reference_routes'])->first(fn ($route) => $route['origin']==='L402' && $route['destination']==='KRM'))
+                        <li class="tw-flex tw-gap-2"><span class="tw-mt-1 tw-h-2 tw-w-2 tw-shrink-0 tw-rounded-full tw-bg-cyan-500"></span><span><strong>{{ number_format($delivery['orders'] ?? 0) }}</strong> orders record L402 → KRM in the IWS movement period.</span></li>
+                    @endif
                 </ul>
             </aside>
         </section>
@@ -197,12 +251,18 @@
             </div>
 
             <div class="tw-mt-5 tw-grid tw-gap-2 md:tw-grid-cols-5">
-                @foreach([
+                @foreach($currentPlant['code']==='stamping' ? [
                     ['01', 'Mile API', 'Current-month warehouse orders'],
                     ['02', 'inventories', 'Order headers by location and type'],
                     ['03', 'inventory_items', 'Codes, part numbers, and quantities'],
                     ['04', 'Ledger L301–L306', 'Calculate each process snapshot'],
-                    ['05', 'flow_process_view', 'Combine flows based on the BOM'],
+                    ['05', 'flow_process_view + L303', 'BOM flows and IWS vendor materials'],
+                ] : [
+                    ['01','Mile API','Completed Engine orders and inventory'],
+                    ['02','IWS movement ledger','Location, product, serial and quantity'],
+                    ['03','Engine process stage','L404, machining, hardening and contact areas'],
+                    ['04','Confirmed BOM / candidates','Connect components and outputs using evidence'],
+                    ['05','Inventory snapshot','Current goods stock by warehouse and code'],
                 ] as $step)
                     <div class="tw-relative tw-rounded-xl tw-border tw-border-slate-200 tw-bg-slate-50 tw-p-3">
                         <span class="tw-text-[10px] tw-font-black tw-text-cyan-600">{{ $step[0] }}</span>
@@ -214,11 +274,12 @@
             </div>
 
             <div class="tw-mt-4 tw-rounded-xl tw-border tw-border-cyan-200 tw-bg-cyan-50 tw-p-3 tw-text-center">
-                <span class="tw-text-xs tw-font-semibold tw-text-cyan-700">Base formula for every stage</span>
+                <span class="tw-text-xs tw-font-semibold tw-text-cyan-700">Stock reconciliation formula</span>
                 <strong class="tw-ml-2 tw-text-sm tw-text-slate-900">Stock = Beginning Stock + Received − Supply</strong>
             </div>
 
-            <div class="tw-mt-4 tw-grid tw-gap-3 md:tw-grid-cols-2 xl:tw-grid-cols-5">
+            @if($currentPlant['code'] === 'stamping')
+            <div class="tw-mt-4 tw-grid tw-gap-3 md:tw-grid-cols-2 xl:tw-grid-cols-6">
                 <article class="tw-rounded-xl tw-border tw-border-emerald-200 tw-bg-emerald-50/60 tw-p-3">
                     <span class="tw-rounded-md tw-bg-emerald-100 tw-px-2 tw-py-1 tw-text-[10px] tw-font-black tw-text-emerald-700">L301 · RAW MATERIAL</span>
                     <div class="tw-mt-3 tw-space-y-1 tw-text-xs tw-text-slate-600"><p class="tw-m-0"><b>Beginning:</b> Master beginning L301</p><p class="tw-m-0"><b>Received:</b> L301 inbound</p><p class="tw-m-0"><b>Supply:</b> L301 outbound</p></div>
@@ -229,15 +290,20 @@
                     <div class="tw-mt-3 tw-space-y-1 tw-text-xs tw-text-slate-600"><p class="tw-m-0"><b>Beginning:</b> Master beginning L302</p><p class="tw-m-0"><b>Received:</b> Outbound L301</p><p class="tw-m-0"><b>Supply:</b> Inbound L305 ÷ BQ BOM</p></div>
                     <p class="tw-mb-0 tw-mt-3 tw-rounded-lg tw-bg-white/80 tw-p-2 tw-text-[11px] tw-font-bold tw-text-slate-800">Beg L302 + Outbound L301 − ceil(L305 ÷ BQ)</p>
                 </article>
+                <article class="tw-rounded-xl tw-border tw-border-cyan-200 tw-bg-cyan-50/60 tw-p-3">
+                    <span class="tw-rounded-md tw-bg-cyan-100 tw-px-2 tw-py-1 tw-text-[10px] tw-font-black tw-text-cyan-700">L303 · VENDOR</span>
+                    <div class="tw-mt-3 tw-space-y-1 tw-text-xs tw-text-slate-600"><p class="tw-m-0"><b>Beginning:</b> Requires inventory baseline</p><p class="tw-m-0"><b>Received:</b> L303 inbound</p><p class="tw-m-0"><b>Supply:</b> L303 outbound</p></div>
+                    <p class="tw-mb-0 tw-mt-3 tw-rounded-lg tw-bg-white/80 tw-p-2 tw-text-[11px] tw-font-bold tw-text-slate-800">Stock = IWS goods quantity. Vendor-to-output links require confirmed BOM.</p>
+                </article>
                 <article class="tw-rounded-xl tw-border tw-border-sky-200 tw-bg-sky-50/60 tw-p-3">
                     <span class="tw-rounded-md tw-bg-sky-100 tw-px-2 tw-py-1 tw-text-[10px] tw-font-black tw-text-sky-700">L305 · AFTER PRESS</span>
                     <div class="tw-mt-3 tw-space-y-1 tw-text-xs tw-text-slate-600"><p class="tw-m-0"><b>Beginning:</b> Master beginning L305</p><p class="tw-m-0"><b>Received:</b> Inbound L305</p><p class="tw-m-0"><b>Supply:</b> Inbound L310, same part</p></div>
                     <p class="tw-mb-0 tw-mt-3 tw-rounded-lg tw-bg-white/80 tw-p-2 tw-text-[11px] tw-font-bold tw-text-slate-800">Beg L305 + Inbound L305 − Inbound L310</p>
                 </article>
                 <article class="tw-rounded-xl tw-border tw-border-violet-200 tw-bg-violet-50/60 tw-p-3">
-                    <span class="tw-rounded-md tw-bg-violet-100 tw-px-2 tw-py-1 tw-text-[10px] tw-font-black tw-text-violet-700">L310 · PROD. WELDING</span>
-                    <div class="tw-mt-3 tw-space-y-1 tw-text-xs tw-text-slate-600"><p class="tw-m-0"><b>Beginning:</b> Master beginning L310</p><p class="tw-m-0"><b>Received:</b> Inbound L310</p><p class="tw-m-0"><b>Supply:</b> Inbound L306 via BOM</p></div>
-                    <p class="tw-mb-0 tw-mt-3 tw-rounded-lg tw-bg-white/80 tw-p-2 tw-text-[11px] tw-font-bold tw-text-slate-800">Beg L310 + Inbound L310 − L306 mapped to after press</p>
+                    <span class="tw-rounded-md tw-bg-violet-100 tw-px-2 tw-py-1 tw-text-[10px] tw-font-black tw-text-violet-700">L310 / NOUBA L310</span>
+                    <div class="tw-mt-3 tw-space-y-1 tw-text-xs tw-text-slate-600"><p class="tw-m-0"><b>Warehouse L310:</b> WIP receipts from L305 or HW.</p><p class="tw-m-0"><b>NOUBA L310:</b> Vendor and WIP receipt / transfer to L305 or L306.</p></div>
+                    <p class="tw-mb-0 tw-mt-3 tw-rounded-lg tw-bg-white/80 tw-p-2 tw-text-[11px] tw-font-bold tw-text-slate-800">The original L310 API warehouse ID identifies NOUBA L310. Independent L310 postings require its own location identity.</p>
                 </article>
                 <article class="tw-rounded-xl tw-border tw-border-indigo-200 tw-bg-indigo-50/60 tw-p-3">
                     <span class="tw-rounded-md tw-bg-indigo-100 tw-px-2 tw-py-1 tw-text-[10px] tw-font-black tw-text-indigo-700">L306 · FINISHED GOOD</span>
@@ -245,15 +311,38 @@
                     <p class="tw-mb-0 tw-mt-3 tw-rounded-lg tw-bg-white/80 tw-p-2 tw-text-[11px] tw-font-bold tw-text-slate-800">Beg L306 + Inbound L306 − Inbound KRM</p>
                 </article>
             </div>
+            @else
+            <div class="tw-mt-4 tw-grid tw-gap-3 md:tw-grid-cols-2 xl:tw-grid-cols-4">
+                @foreach($dashboard['stages'] as $stage)
+                    @php($tone = $stageToneClasses[$stage['tone']])
+                    <article class="tw-rounded-xl tw-border {{ $tone['border'] }} {{ $tone['bg'] }} tw-p-3">
+                        <span class="tw-rounded-md {{ $tone['icon'] }} tw-px-2 tw-py-1 tw-text-[10px] tw-font-black {{ $tone['text'] }}">{{ $stage['label'] }} · {{ $stage['name'] }}</span>
+                        <div class="tw-mt-3 tw-space-y-1 tw-text-xs tw-text-slate-600"><p class="tw-m-0"><b>Beginning:</b> Requires opening inventory</p><p class="tw-m-0"><b>Received:</b> Completed inbound at {{ implode(', ', $stage['locations']) }}</p><p class="tw-m-0"><b>Supply:</b> Completed outbound at actual location</p></div>
+                        <p class="tw-mb-0 tw-mt-3 tw-rounded-lg tw-bg-white/80 tw-p-2 tw-text-[11px] tw-font-bold tw-text-slate-800">Stock = IWS goods qty. Out* indicates estimated supply using a unique same-code downstream receipt.</p>
+                    </article>
+                @endforeach
+            </div>
+            @endif
 
             <div class="tw-mt-4 tw-grid tw-gap-3 lg:tw-grid-cols-2">
                 <div class="tw-rounded-xl tw-border tw-border-slate-200 tw-bg-slate-50 tw-p-3">
                     <h3 class="tw-m-0 tw-text-xs tw-font-bold tw-text-slate-800"><i class="fas fa-sync-alt tw-mr-2 tw-text-cyan-600"></i>Synchronization sequence</h3>
-                    <p class="tw-mb-0 tw-mt-2 tw-text-xs tw-leading-5 tw-text-slate-600">The API stores new orders by <code>id_api</code>, then calculates the ledgers sequentially: <b>L301 → L302 → L305 → L310 → L306</b>. Orders with <code>ONGOING</code> status are skipped.</p>
+                    <p class="tw-mb-0 tw-mt-2 tw-text-xs tw-leading-5 tw-text-slate-600">@if($currentPlant['code']==='stamping') Press supply follows <b>L301 → L302 → L305</b>. Vendor parts follow <b>L303 → NOUBA L310</b>, with WIP routing through L305, HW, L310 and L306. @else Machining / hardening feeds <b>L403</b>. Assembly feeds <b>L402 → TEMPFG → KRM</b> or NOUBA Engine Plant; rear axle has its own finished-good NOUBA branch. @endif IWS inventory supplies current stock for the additional ledger stages.</p>
                 </div>
                 <div class="tw-rounded-xl tw-border tw-border-amber-300 tw-bg-amber-50 tw-p-3">
                     <h3 class="tw-m-0 tw-text-xs tw-font-bold tw-text-amber-900"><i class="fas fa-exclamation-circle tw-mr-2"></i>Items requiring user validation</h3>
-                    <p class="tw-mb-0 tw-mt-2 tw-text-xs tw-leading-5 tw-text-amber-800">Received and Supply currently aggregate <b>all historical records</b> stored in <code>inventory_items</code>, rather than transactions limited to the snapshot date. Beginning Stock is also retrieved by material + location without a date filter, and <code>CANCEL</code> orders are not yet excluded.</p>
+                    <p class="tw-mb-0 tw-mt-2 tw-text-xs tw-leading-5 tw-text-amber-800">@if($currentPlant['code']==='stamping') The existing BOM snapshot uses historical stored movement and beginning stock. L303 and observed supplementary rows display current-month IWS postings. @else Engine displays current-month IWS postings. BOM candidate paths need component and conversion confirmation. @endif A dash indicates an unavailable value. Current IWS goods stock is dated separately from the movement period.</p>
+                </div>
+            </div>
+            <div class="tw-mt-4 tw-rounded-xl tw-border tw-border-slate-200 tw-overflow-hidden">
+                <div class="tw-flex tw-items-center tw-justify-between tw-gap-3 tw-bg-slate-50 tw-px-3 tw-py-2"><h3 class="tw-m-0 tw-text-sm tw-font-bold tw-text-slate-800">Reference process routes</h3><span class="tw-text-[11px] tw-text-slate-500">IWS explicit order / transit references · {{ $dashboard['movement_period'] }}</span></div>
+                <div class="tw-grid tw-grid-cols-1 lg:tw-grid-cols-2 tw-gap-px tw-bg-slate-200">
+                    @foreach($dashboard['reference_routes'] as $route)
+                        <div class="tw-flex tw-items-center tw-justify-between tw-gap-2 tw-bg-white tw-px-3 tw-py-2">
+                            <div class="tw-min-w-0"><strong class="tw-text-xs tw-text-cyan-800">{{ $route['origin'] }} → {{ $route['destination'] }}</strong><p class="tw-m-0 tw-text-[11px] tw-text-slate-500">{{ $route['description'] }}</p></div>
+                            <span class="tw-shrink-0 tw-rounded-full tw-px-2 tw-py-1 tw-text-[10px] tw-font-bold {{ $route['orders'] ? 'tw-bg-emerald-50 tw-text-emerald-700' : 'tw-bg-slate-100 tw-text-slate-500' }}">{{ $route['orders'] ? number_format($route['orders']).' orders' : 'Reference route' }}</span>
+                        </div>
+                    @endforeach
                 </div>
             </div>
         </section>
@@ -275,6 +364,7 @@
                             <button type="button" data-status="all" class="flow-filter tw-rounded-lg tw-border-0 tw-bg-white tw-px-3 tw-py-2 tw-text-xs tw-font-semibold tw-text-slate-800 tw-shadow-sm">All</button>
                             <button type="button" data-status="negative" class="flow-filter tw-rounded-lg tw-border-0 tw-px-3 tw-py-2 tw-text-xs tw-font-semibold tw-text-slate-500">Negative stock</button>
                             <button type="button" data-status="healthy" class="flow-filter tw-rounded-lg tw-border-0 tw-px-3 tw-py-2 tw-text-xs tw-font-semibold tw-text-slate-500">Healthy</button>
+                            <button type="button" data-status="pending" class="flow-filter tw-rounded-lg tw-border-0 tw-px-3 tw-py-2 tw-text-xs tw-font-semibold tw-text-slate-500">Review</button>
                         </div>
                     </div>
                 </div>
@@ -283,9 +373,9 @@
             <div class="tw-flex tw-flex-col tw-gap-2 tw-border-b tw-border-cyan-100 tw-bg-cyan-50/70 tw-px-4 tw-py-3 sm:tw-flex-row sm:tw-items-center sm:tw-justify-between sm:tw-px-5">
                 <div class="tw-flex tw-items-start tw-gap-2">
                     <span class="tw-mt-0.5 tw-flex tw-h-6 tw-w-6 tw-shrink-0 tw-items-center tw-justify-center tw-rounded-lg tw-bg-cyan-100 tw-text-[10px] tw-text-cyan-700"><i class="fas fa-code-branch"></i></span>
-                    <p class="tw-m-0 tw-text-xs tw-leading-5 tw-text-cyan-900"><strong>The same raw material may have multiple BOM branches.</strong> L301/L302 values appear identical because they share a common source; the after-press parts and finished goods remain different.</p>
+                    <p class="tw-m-0 tw-text-xs tw-leading-5 tw-text-cyan-900">@if($currentPlant['code']==='stamping')<strong>Each BOM branch displays L301 → L302 → L305 → L310 → L306.</strong> L303 shows vendor material when an exact part match exists. Other observed parts retain the same stage columns for BOM review.@else<strong>Each material flow displays the Engine process stages in the same ledger format.</strong> Confirmed BOM and candidate paths connect product codes; unknown relationships and unrecorded stages display a dash.@endif</p>
                 </div>
-                <div class="tw-flex tw-shrink-0 tw-gap-2 tw-text-[10px] tw-font-bold"><span class="tw-rounded-full tw-bg-white tw-px-2.5 tw-py-1 tw-text-cyan-700">Shared source</span><span class="tw-rounded-full tw-bg-slate-900 tw-px-2.5 tw-py-1 tw-text-white">BOM branch</span></div>
+                <div class="tw-flex tw-shrink-0 tw-gap-2 tw-text-[10px] tw-font-bold"><span class="tw-rounded-full tw-bg-white tw-px-2.5 tw-py-1 tw-text-cyan-700">IWS stock</span><span class="tw-rounded-full tw-bg-slate-900 tw-px-2.5 tw-py-1 tw-text-white">BOM flow</span></div>
             </div>
 
             <div id="flowList" class="tw-space-y-3 tw-bg-slate-50/70 tw-p-3 sm:tw-p-5"></div>
@@ -293,8 +383,8 @@
                 @for($i = 0; $i < 2; $i++)
                     <div class="tw-rounded-2xl tw-border tw-border-slate-200 tw-bg-white tw-p-4">
                         <div class="flow-skeleton tw-h-4 tw-w-40 tw-rounded"></div>
-                        <div class="tw-mt-4 tw-grid tw-grid-cols-1 tw-gap-3 md:tw-grid-cols-5">
-                            @for($j = 0; $j < 5; $j++)<div class="flow-skeleton tw-h-28 tw-rounded-xl"></div>@endfor
+                        <div class="tw-mt-4 ledger-stage-row" style="--ledger-stages:{{ count($dashboard['stages']) }}">
+                            @for($j = 0; $j < count($dashboard['stages']); $j++)<div class="flow-skeleton tw-h-28 tw-rounded-xl"></div>@endfor
                         </div>
                     </div>
                 @endfor
@@ -313,163 +403,5 @@
     </div>
 </main>
 
-<script>
-document.addEventListener('DOMContentLoaded', function () {
-    const endpoint = @json(route('home.data'));
-    const list = document.getElementById('flowList');
-    const loading = document.getElementById('flowLoading');
-    const empty = document.getElementById('flowEmpty');
-    const progress = document.getElementById('flowProgress');
-    const complete = document.getElementById('flowComplete');
-    const search = document.getElementById('flowSearch');
-    const filters = Array.from(document.querySelectorAll('.flow-filter'));
-    const sentinel = document.getElementById('flowSentinel');
-    const stageMeta = {
-        l301: { label: 'L301', name: 'Raw Material', tone: 'emerald' },
-        l302: { label: 'L302', name: 'Prod. Press', tone: 'amber' },
-        l305: { label: 'L305', name: 'After Press', tone: 'sky' },
-        l310: { label: 'L310', name: 'Prod. Welding', tone: 'violet' },
-        l306: { label: 'L306', name: 'Finished Good', tone: 'indigo' }
-    };
-    const tones = {
-        emerald: 'tw-border-emerald-200 tw-bg-emerald-50/70 tw-text-emerald-700',
-        amber: 'tw-border-amber-200 tw-bg-amber-50/70 tw-text-amber-700',
-        sky: 'tw-border-sky-200 tw-bg-sky-50/70 tw-text-sky-700',
-        violet: 'tw-border-violet-200 tw-bg-violet-50/70 tw-text-violet-700',
-        indigo: 'tw-border-indigo-200 tw-bg-indigo-50/70 tw-text-indigo-700'
-    };
-    const state = { offset: 0, limit: 12, total: 0, hasMore: true, loading: false, status: 'all', q: '', generation: 0 };
-    const number = new Intl.NumberFormat('id-ID', { maximumFractionDigits: 2 });
-
-    function escapeHtml(value) {
-        return String(value ?? '-').replace(/[&<>'"]/g, function (char) {
-            return ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', "'": '&#039;', '"': '&quot;' })[char];
-        });
-    }
-
-    function metric(label, value, highlight) {
-        const negative = Number(value) < 0;
-        const color = negative ? 'tw-text-rose-600' : (highlight ? 'tw-text-slate-900' : 'tw-text-slate-600');
-        return `<div class="tw-min-w-0 ${highlight ? 'tw-rounded-md tw-bg-white/70 tw-px-1.5 tw-py-1' : 'tw-py-1'}">
-            <p class="tw-m-0 tw-text-[8px] tw-font-semibold tw-uppercase tw-tracking-wide tw-text-slate-400">${label}</p>
-            <p class="tw-m-0 tw-truncate ${highlight ? 'tw-text-xs' : 'tw-text-[11px]'} tw-font-extrabold ${color}">${number.format(Number(value) || 0)}</p>
-        </div>`;
-    }
-
-    function stageCard(key, stage, branch) {
-        const meta = stageMeta[key];
-        const negative = Number(stage.stock) < 0;
-        const sharedSource = branch.total > 1 && (key === 'l301' || key === 'l302');
-        const branchSpecific = branch.total > 1 && !sharedSource;
-        return `<div class="tw-min-w-0 tw-border-t-2 tw-px-3 tw-py-2.5 ${tones[meta.tone]} ${negative ? 'tw-bg-rose-50 tw-ring-1 tw-ring-inset tw-ring-rose-300' : ''}">
-            <div class="tw-flex tw-items-center tw-justify-between tw-gap-2">
-                <div class="tw-flex tw-min-w-0 tw-items-center tw-gap-1.5">
-                    <span class="tw-text-[9px] tw-font-extrabold tw-uppercase tw-tracking-wider">${meta.label}</span>
-                    <span class="tw-truncate tw-text-[10px] tw-font-semibold tw-text-slate-500">${meta.name}</span>
-                </div>
-                ${negative ? '<span class="tw-rounded-full tw-bg-rose-100 tw-px-1.5 tw-py-0.5 tw-text-[8px] tw-font-extrabold tw-text-rose-600">NEGATIVE</span>' : '<span class="tw-h-1.5 tw-w-1.5 tw-shrink-0 tw-rounded-full tw-bg-emerald-400"></span>'}
-            </div>
-            <div class="tw-mt-1.5 tw-flex tw-items-center tw-justify-between tw-gap-2">
-                <p class="tw-m-0 tw-truncate tw-text-xs tw-font-extrabold tw-text-slate-900" title="${escapeHtml(stage.material)}">${escapeHtml(stage.material)}</p>
-                ${sharedSource ? `<span class="tw-shrink-0 tw-rounded tw-bg-cyan-100 tw-px-1.5 tw-py-0.5 tw-text-[8px] tw-font-bold tw-uppercase tw-text-cyan-700">Shared source</span>` : ''}
-                ${branchSpecific ? `<span class="tw-shrink-0 tw-rounded tw-bg-white/80 tw-px-1.5 tw-py-0.5 tw-text-[8px] tw-font-bold tw-uppercase tw-text-slate-500">Branch ${branch.index}</span>` : ''}
-            </div>
-            <div class="tw-mt-1.5 tw-grid tw-grid-cols-4 tw-gap-1">
-                ${metric('Beg', stage.beginning, false)}
-                ${metric('In', stage.received, false)}
-                ${metric('Out', stage.supply, false)}
-                ${metric('Stock', stage.stock, true)}
-            </div>
-        </div>`;
-    }
-
-    function rowCard(item) {
-        const branch = item.branch || { index: 1, total: 1, path: item.primary_material };
-        const branched = branch.total > 1;
-        const cards = Object.keys(stageMeta).map(key => stageCard(key, item.stages[key], branch)).join('');
-        return `<article class="tw-overflow-hidden tw-rounded-xl tw-border ${item.has_negative ? 'tw-border-rose-200' : 'tw-border-slate-200'} tw-bg-white tw-shadow-sm tw-transition hover:tw-shadow-md">
-            <div class="tw-flex tw-items-center tw-justify-between tw-gap-3 tw-px-3 tw-py-2">
-                <div class="tw-flex tw-min-w-0 tw-items-center tw-gap-3">
-                    <span class="tw-flex tw-h-7 tw-w-7 tw-shrink-0 tw-items-center tw-justify-center tw-rounded-lg ${item.has_negative ? 'tw-bg-rose-50 tw-text-rose-600' : 'tw-bg-slate-100 tw-text-slate-600'}"><i class="fas fa-cube tw-text-xs"></i></span>
-                    <div class="tw-min-w-0">
-                        <div class="tw-flex tw-flex-wrap tw-items-center tw-gap-x-2 tw-gap-y-0.5"><h3 class="tw-m-0 tw-text-xs tw-font-extrabold tw-text-slate-900">${escapeHtml(item.primary_material)}</h3><span class="tw-text-[9px] tw-font-semibold tw-uppercase tw-tracking-wider tw-text-slate-400">${branched ? `${branch.total} BOM branches` : 'Material flow'}</span></div>
-                        ${branched ? `<p class="tw-m-0 tw-truncate tw-text-[10px] tw-font-semibold tw-text-cyan-700" title="${escapeHtml(branch.path)}">${escapeHtml(branch.path)} <span class="tw-text-slate-400">· L301/L302 shared source</span></p>` : ''}
-                    </div>
-                </div>
-                <div class="tw-flex tw-shrink-0 tw-items-center tw-gap-1.5">${branched ? `<span class="tw-rounded-full tw-bg-cyan-50 tw-px-2 tw-py-1 tw-text-[9px] tw-font-bold tw-text-cyan-700">${branch.index}/${branch.total}</span>` : ''}<span class="tw-rounded-full ${item.has_negative ? 'tw-bg-rose-50 tw-text-rose-600' : 'tw-bg-emerald-50 tw-text-emerald-600'} tw-px-2 tw-py-1 tw-text-[9px] tw-font-bold">${item.has_negative ? 'NEGATIVE' : 'HEALTHY'}</span></div>
-            </div>
-            <div class="tw-grid tw-grid-cols-1 tw-gap-px tw-bg-slate-200 sm:tw-grid-cols-2 xl:tw-grid-cols-5">${cards}</div>
-        </article>`;
-    }
-
-    async function loadMore(reset = false) {
-        if (state.loading || (!state.hasMore && !reset)) return;
-        if (reset) {
-            state.generation++;
-            state.offset = 0;
-            state.total = 0;
-            state.hasMore = true;
-            list.innerHTML = '';
-            empty.classList.add('tw-hidden');
-            complete.classList.add('tw-hidden');
-        }
-
-        const generation = state.generation;
-        state.loading = true;
-        loading.classList.remove('tw-hidden');
-        progress.textContent = state.offset === 0 ? 'Loading data...' : `${state.offset} records loaded`;
-
-        const params = new URLSearchParams({ plant: @json($currentPlant['code']), offset: state.offset, limit: state.limit, q: state.q, status: state.status });
-        try {
-            const response = await fetch(`${endpoint}?${params.toString()}`, { headers: { 'Accept': 'application/json', 'X-Requested-With': 'XMLHttpRequest' } });
-            if (!response.ok) throw new Error(`HTTP ${response.status}`);
-            const payload = await response.json();
-            if (generation !== state.generation) return;
-
-            payload.data.forEach(item => list.insertAdjacentHTML('beforeend', rowCard(item)));
-            state.offset = payload.meta.next_offset;
-            state.total = payload.meta.total;
-            state.hasMore = payload.meta.has_more;
-            progress.textContent = `${state.offset} of ${state.total} BOM flows loaded`;
-            empty.classList.toggle('tw-hidden', state.total !== 0);
-            complete.classList.toggle('tw-hidden', state.hasMore || state.total === 0);
-        } catch (error) {
-            if (generation === state.generation) progress.textContent = 'Unable to load data. Scroll or refresh to try again.';
-            console.error('Flow data load failed:', error);
-        } finally {
-            if (generation === state.generation) {
-                state.loading = false;
-                loading.classList.add('tw-hidden');
-            }
-        }
-    }
-
-    let searchTimer;
-    search.addEventListener('input', function () {
-        clearTimeout(searchTimer);
-        searchTimer = setTimeout(function () {
-            state.q = search.value.trim();
-            loadMore(true);
-        }, 350);
-    });
-
-    filters.forEach(button => button.addEventListener('click', function () {
-        state.status = button.dataset.status;
-        filters.forEach(item => {
-            const active = item === button;
-            item.classList.toggle('tw-bg-white', active);
-            item.classList.toggle('tw-shadow-sm', active);
-            item.classList.toggle('tw-text-slate-800', active);
-            item.classList.toggle('tw-text-slate-500', !active);
-        });
-        loadMore(true);
-    }));
-
-    const observer = new IntersectionObserver(entries => {
-        if (entries[0].isIntersecting && state.hasMore) loadMore();
-    }, { rootMargin: '500px 0px' });
-    observer.observe(sentinel);
-    loadMore(true);
-});
-</script>
+@include('home.partials.flow-script')
 @endsection

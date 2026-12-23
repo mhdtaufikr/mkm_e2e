@@ -20,6 +20,18 @@ class Kernel extends ConsoleKernel
             ->timezone(config('ledger.timezone', 'Asia/Jakarta'))
             ->withoutOverlapping(180)
             ->appendOutputTo(storage_path('logs/ledger-sync.log'));
+
+        $schedule->command('iws:sync')
+            ->cron(config('ledger.schedule', '*/30 * * * *'))
+            ->timezone(config('ledger.timezone', 'Asia/Jakarta'))
+            ->withoutOverlapping(60)
+            ->appendOutputTo(storage_path('logs/iws-ledger-sync.log'));
+
+        $schedule->command('iws:stock-sync')
+            ->cron(config('ledger.schedule', '*/30 * * * *'))
+            ->timezone(config('ledger.timezone', 'Asia/Jakarta'))
+            ->withoutOverlapping(90)
+            ->appendOutputTo(storage_path('logs/iws-stock-sync.log'));
     }
 
     /**

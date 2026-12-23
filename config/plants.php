@@ -2,5 +2,5 @@
 
 return [
     'stamping' => ['name' => 'Stamping', 'developed' => true],
-    'engine' => ['name' => 'Engine', 'developed' => false],
+    'engine' => ['name' => 'Engine', 'developed' => true],
 ];
