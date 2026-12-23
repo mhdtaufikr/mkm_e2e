@@ -87,6 +87,7 @@
         <div class="collapse navbar-collapse" id="topbarNavigation">
             <ul class="navbar-nav me-auto align-items-lg-center">
                 <li class="nav-item"><a class="nav-link main-nav-link {{ request()->is('home*') ? 'active' : '' }}" href="{{ route('home', ['plant' => $currentPlant['code']]) }}"><i data-feather="home"></i> Dashboard</a></li>
+                <li class="nav-item"><a class="nav-link main-nav-link {{ request()->is('iws*') ? 'active' : '' }}" href="{{ route('iws.index', ['plant' => $currentPlant['code']]) }}"><i data-feather="list"></i> E2E Ledger</a></li>
                 @if(auth()->user()->isAdmin())
                 <li class="nav-item"><a class="nav-link main-nav-link {{ request()->is('bom*') ? 'active' : '' }}" href="{{ route('bom.index', ['plant' => $currentPlant['code']]) }}"><i data-feather="database"></i> Master BOM</a></li>
                 <li class="nav-item"><a class="nav-link main-nav-link {{ request()->is('user*') ? 'active' : '' }}" href="{{ route('users.index', ['plant' => $currentPlant['code']]) }}"><i data-feather="users"></i> Akses Pengguna</a></li>

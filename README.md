@@ -6,7 +6,7 @@ Run `php artisan migrate`, then enroll the first Admin with `php artisan sso:adm
 
 Set `SSO_SECTION_ATTRIBUTE` to the actual company directory field (for example `onPremisesExtensionAttributes.extensionAttribute1`). Unmapped or missing section data stays empty. Profile/avatar sync runs on sign-in; avatars are served through authenticated `/profile/avatar`.
 
-The plant selector uses `config/plants.php`: Stamping uses the existing ledger/BOM; Engine shows a pending page and cannot read or modify Stamping data. Tests use SQLite in memory.
+The plant selector uses `config/plants.php`. Both plants share the material-flow ledger at `/home`, transaction details at `/iws`, and BOM review at `/iws/bom`. After migration, `php artisan iws:sync` backfills missing dates in the current month and refreshes the most recent two days. `php artisan iws:stock-sync` refreshes IWS goods quantities for dedicated process warehouses. Tests use SQLite in memory.
 
 <p align="center"><a href="https://laravel.com" target="_blank"><img src="https://raw.githubusercontent.com/laravel/art/master/logo-lockup/5%20SVG/2%20CMYK/1%20Full%20Color/laravel-logolockup-cmyk-red.svg" width="400"></a></p>
 

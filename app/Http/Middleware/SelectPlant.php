@@ -15,9 +15,9 @@ class SelectPlant
         $request->attributes->set('plant', $plant);
         View::share('currentPlant', $plant);
 
-        // Existing ledger integrations and BOM format belong exclusively to Stamping.
-        if (!$plant['developed'] && !in_array($request->route()->getName(), ['home', 'monitoring', 'home.data', 'bom.index', 'plant.select', 'profile.avatar', 'users.index', 'users.update', 'logout'])) {
-            abort(409, 'Plant Engine belum dikembangkan.');
+        // The original BOM format and five-location calculation belong to Stamping.
+        if ($code === 'engine' && ($request->is('bom/store', 'bom/upload', 'bom/export', 'bom/template', 'api', 'data', 'L302', 'L305', 'L310', 'L306'))) {
+            abort(409, 'Use Engine E2E Ledger and Master BOM.');
         }
         return $next($request);
     }

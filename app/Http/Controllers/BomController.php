@@ -27,11 +27,11 @@ class BomController extends Controller
 {
     public function index(Request $request)
     {
-        if (!$request->attributes->get('plant')['developed']) {
+        if ($request->attributes->get('plant')['code'] === 'engine') {
             if ($request->ajax()) {
                 return response()->json(['data' => [], 'recordsTotal' => 0, 'recordsFiltered' => 0, 'draw' => (int) $request->input('draw')]);
             }
-            return view('plants.pending', ['page' => 'Master BOM']);
+            return app(IwsLedgerController::class)->bom($request);
         }
         if ($request->ajax()) {
             $data = MstBom::select([
@@ -119,7 +119,7 @@ public function saveApiData()
             ];
 
             $fullUrl = $url . '?' . http_build_query($queryParams);
-            $headers = ['x-api-key' => '315f9f6eb55fd6db9f87c0c0862007e0615ea467'];
+            $headers = ['x-api-key' => config('iws.api_key')];
 
             $response = Http::withHeaders($headers)
                 ->timeout(60)

@@ -3,8 +3,10 @@
 namespace Tests\Feature;
 
 use App\Models\User;
+use App\Services\IwsLedger;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Tests\TestCase;
@@ -149,21 +151,57 @@ class SsoAccessTest extends TestCase
     public function test_view_is_blocked_from_all_admin_entry_points(): void
     {
         $this->actingAs($this->account());
-        foreach (['/bom', '/bom/export', '/bom/template', '/user', '/api', '/data', '/L302', '/L305', '/L310', '/L306'] as $url) {
+        foreach (['/bom', '/bom/export', '/bom/template', '/iws/bom', '/user', '/api', '/data', '/L302', '/L305', '/L310', '/L306'] as $url) {
             $this->get($url)->assertForbidden();
         }
         $this->post('/bom/store', [])->assertForbidden();
         $this->post('/bom/upload', [])->assertForbidden();
+        $this->post('/iws/bom', [])->assertForbidden();
         $this->patch('/user/1', ['role' => 'Admin', 'is_active' => 1])->assertForbidden();
     }
 
     public function test_engine_does_not_read_or_mutate_stamping_data(): void
     {
         $this->actingAs($this->account(['role' => 'Admin']));
-        foreach (['/home', '/monitoring', '/bom'] as $url) {
-            $this->get($url.'?plant=engine')->assertOk()->assertSee('belum dikembangkan');
+        $order = [
+            '_id' => 'engine-order', 'type' => 'inbound', 'status' => 'DONE',
+            'location_id' => '652dd74278d3da5ab90e86f0', 'updated_at' => now()->toDateTimeString(),
+            'item' => [['code' => 'ENGINE-EXAMPLE', 'qty' => 2, 'status' => 'done']],
+        ];
+        $stampingOrder = array_replace($order, [
+            '_id' => 'stamping-order', 'location_id' => '6290b69a982d714b69635325',
+            'item' => [['code' => 'STAMPING-EXAMPLE', 'qty' => 3, 'status' => 'done']],
+        ]);
+        $ledger = app(IwsLedger::class);
+        $ledger->importOrders([$order, $stampingOrder]);
+        $ledger->importOrders([$order]);
+        DB::table('iws_stock_snapshots')->insert([
+            'location_id'=>'652dd74278d3da5ab90e86f0','location'=>'L402','plant'=>'engine',
+            'code'=>'ENGINE-EXAMPLE','goods_qty'=>7,'available_qty'=>6,'fetched_at'=>now(),
+        ]);
+        foreach (['/home', '/monitoring', '/iws', '/bom'] as $url) {
+            $this->get($url.'?plant=engine')->assertOk()->assertSee('ENGINE-EXAMPLE')->assertDontSee('STAMPING-EXAMPLE');
         }
-        $this->getJson('/home/data?plant=engine')->assertOk()->assertJsonPath('meta.total', 0);
+        $this->getJson('/home/data?plant=engine')->assertOk()->assertJsonPath('meta.total', 1)
+            ->assertJsonPath('data.0.stages.l402.entries.0.stock', 7)
+            ->assertJsonPath('data.0.stages.l402.entries.0.received', 2)
+            ->assertJsonPath('data.0.stages.l402.entries.0.beginning', null);
+        $this->get('/home?plant=engine')->assertOk()->assertSee('Flow overview')->assertSee('Quick analysis')
+            ->assertSee('Validation guide')->assertSee('L404')->assertSee('HARDENING');
+        $this->get('/home?plant=stamping')->assertOk()->assertSee('Flow overview')->assertSee('Quick analysis')
+            ->assertSee('Validation guide')->assertSee('L303')->assertSee('NOUBA L310')->assertSee('L305')->assertDontSee('ENGINE-EXAMPLE');
+        $this->getJson('/home/data?plant=stamping&q=STAMPING-EXAMPLE')->assertOk()
+            ->assertJsonPath('data.0.stages.l306.entries.0.received', 3)
+            ->assertJsonPath('data.0.stages.l301.entries', []);
+        $this->get('/bom-flow?plant=engine')->assertNotFound();
+        $this->get('/iws?plant=stamping')->assertOk()->assertSee('STAMPING-EXAMPLE')->assertDontSee('ENGINE-EXAMPLE');
+        $this->post('/iws/bom?plant=engine', [
+            'input_code' => 'ENGINE-COMPONENT', 'output_code' => 'ENGINE-EXAMPLE', 'process' => 'L402',
+            'input_qty' => 2, 'output_qty' => 1,
+        ])->assertRedirect(route('iws.bom', ['plant' => 'engine']));
+        $this->assertDatabaseHas('iws_bom_links', ['plant' => 'engine', 'input_code' => 'ENGINE-COMPONENT']);
+        $this->get('/iws?plant=engine')->assertOk()->assertSee('ENGINE-COMPONENT')->assertSee('4.00');
+        $this->get('/iws?plant=stamping')->assertOk()->assertDontSee('ENGINE-COMPONENT');
         $this->post('/bom/store?plant=engine')->assertStatus(409);
         $this->post('/bom/upload?plant=engine')->assertStatus(409);
         $this->get('/bom/export?plant=engine')->assertStatus(409);
