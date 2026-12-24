@@ -9,7 +9,8 @@ use Throwable;
 
 class SyncLedgerData extends Command
 {
-    protected $signature = 'ledger:sync {--skip-api : Recalculate ledgers without requesting new Mile data}';
+    protected $signature = 'ledger:sync {--skip-api : Recalculate legacy ledgers without requesting new Mile data}
+        {--legacy-only : Run only the original Stamping ledger stages}';
 
     protected $description = 'Fetch Mile warehouse data and calculate every ledger in process order';
 
@@ -29,6 +30,7 @@ class SyncLedgerData extends Command
         }
 
         $startedAt = now();
+        $failed = false;
         $this->info('Ledger synchronization started at '.$startedAt->format('Y-m-d H:i:s'));
 
         try {
@@ -50,16 +52,42 @@ class SyncLedgerData extends Command
             ]);
             $this->error('Stopped at '.($label ?? 'unknown').': '.$exception->getMessage());
 
-            return 1;
+            $failed = true;
+        }
+
+        // Existing production cron jobs may invoke ledger:sync directly. Include the
+        // new movement and stock commands on that entry point, even if the legacy pull fails.
+        // The Laravel scheduler explicitly selects --legacy-only and runs the IWS jobs separately.
+        if (!$this->option('skip-api') && !$this->option('legacy-only')) {
+            foreach (['iws:sync', 'iws:stock-sync'] as $command) {
+                $this->line('Running '.$command.'...');
+                try {
+                    if ($this->call($command) !== 0) {
+                        $failed = true;
+                    }
+                } catch (Throwable $exception) {
+                    $failed = true;
+                    Log::error('IWS synchronization command failed.', [
+                        'command' => $command,
+                        'exception_type' => get_class($exception),
+                    ]);
+                    $this->error($command.' failed: '.class_basename($exception));
+                }
+            }
         }
 
         $seconds = now()->diffInSeconds($startedAt);
-        Log::info('Ledger synchronization completed.', [
+        Log::info('Ledger synchronization finished.', [
             'steps' => array_keys($steps),
             'duration_seconds' => $seconds,
+            'success' => !$failed,
         ]);
-        $this->info('All ledger stages completed in '.$seconds.' seconds.');
+        if ($failed) {
+            $this->error('Ledger synchronization finished with errors in '.$seconds.' seconds.');
+            return 1;
+        }
 
+        $this->info('All requested ledger stages completed in '.$seconds.' seconds.');
         return 0;
     }
 }

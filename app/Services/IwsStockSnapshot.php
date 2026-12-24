@@ -11,14 +11,25 @@ class IwsStockSnapshot
 {
     public function locations()
     {
-        // Only dedicated plant locations. Shared warehouses require a separate plant allocation.
-        return DB::table('iws_movements')->whereIn('plant', ['engine', 'stamping'])
-            ->where(function ($query) {
-                $query->whereIn('location', ['L303','NOUBA L310','HW','L331','SL FRAME FACK B'])->orWhereIn('location', config('iws.engine'));
+        // Seed verified dedicated warehouses even on a brand-new production database.
+        // The order import can then discover any additional locations independently.
+        $stamping = ['L303', 'NOUBA L310', 'HW', 'L331', 'SL FRAME FACK B'];
+        $engine = config('iws.engine', []);
+        $configured = collect(config('iws.locations', []))
+            ->filter(fn ($location) => in_array($location, $stamping, true) || in_array($location, $engine, true))
+            ->map(fn ($location, $id) => (object) [
+                'location_id' => $id,
+                'location' => $location,
+                'plant' => in_array($location, $stamping, true) ? 'stamping' : 'engine',
+            ]);
+        $observed = DB::table('iws_movements')->whereIn('plant', ['engine', 'stamping'])
+            ->where(function ($query) use ($stamping, $engine) {
+                $query->whereIn('location', $stamping)->orWhereIn('location', $engine);
             })
             ->select('location_id', 'location', 'plant')->distinct()->whereNotNull('location_id')->get()
-            ->filter(fn ($row) => $row->location_id && (in_array($row->location, ['L303','NOUBA L310','HW','L331','SL FRAME FACK B'], true) ? $row->plant === 'stamping' : $row->plant === 'engine'))
-            ->unique('location_id')->sortBy('location')->values();
+            ->filter(fn ($row) => $row->location_id && (in_array($row->location, $stamping, true) ? $row->plant === 'stamping' : $row->plant === 'engine'));
+
+        return $configured->values()->concat($observed)->unique('location_id')->sortBy('location')->values();
     }
 
     public function syncLocation($location): int

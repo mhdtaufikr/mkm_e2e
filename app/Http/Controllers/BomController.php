@@ -90,6 +90,11 @@ class BomController extends Controller
     }
 public function saveApiData()
 {
+    $apiKey = config('iws.api_key');
+    if (!filled($apiKey)) {
+        throw new \RuntimeException('IWS API key is missing. Refresh the Laravel configuration cache and verify MILE_API_KEY.');
+    }
+
     // Get the current date for dynamic date range
     $startDate = now()->startOfMonth()->format('Y-m-d') . ' 00:00:00';
     $endDate = now()->format('Y-m-d') . ' 23:59:59';
@@ -119,7 +124,7 @@ public function saveApiData()
             ];
 
             $fullUrl = $url . '?' . http_build_query($queryParams);
-            $headers = ['x-api-key' => config('iws.api_key')];
+            $headers = ['x-api-key' => $apiKey];
 
             $response = Http::withHeaders($headers)
                 ->timeout(60)
