@@ -18,6 +18,56 @@ class LedgerSyncTimestampTest extends TestCase
 {
     use RefreshDatabase;
 
+    public function test_stale_configuration_stops_iws_jobs_before_unauthenticated_api_requests(): void
+    {
+        config(['iws.api_key' => null, 'iws.engine' => null]);
+        Http::fake();
+
+        $this->artisan('iws:sync')->assertExitCode(1);
+        $this->artisan('iws:stock-sync')->assertExitCode(1);
+        try {
+            app(BomController::class)->saveApiData();
+            $this->fail('Legacy sync should fail before sending an unauthenticated request.');
+        } catch (\RuntimeException $exception) {
+            $this->assertStringContainsString('configuration cache', $exception->getMessage());
+        }
+        Http::assertNothingSent();
+    }
+
+    public function test_legacy_cron_command_still_imports_engine_if_stamping_api_fails(): void
+    {
+        Carbon::setTestNow('2026-12-01 09:00:00');
+        try {
+            Http::fake(function ($request) {
+                parse_str(parse_url($request->url(), PHP_URL_QUERY) ?? '', $query);
+                if (str_contains($request->url(), '/warehouse/inventory')) {
+                    $records = ($query['location_id'] ?? '') === '652dd74278d3da5ab90e86f0'
+                        ? [['_id'=>'stock-engine','location_id'=>$query['location_id'],'code'=>'ENGINE-STOCK','qty_goods'=>12]]
+                        : [];
+                    return Http::response(['collection'=>['data'=>$records,'last_page'=>1]]);
+                }
+                if (isset($query['location_id'])) {
+                    return Http::response([], 503);
+                }
+                $orders = ($query['type'] ?? '') === 'inbound' && str_starts_with($query['start_date'] ?? '', '2026-12-01')
+                    ? [[
+                        '_id'=>'engine-import','location_id'=>'66ab280b65703d62790fb4e6',
+                        'type'=>'inbound','status'=>'DONE','updated_at'=>'2026-12-01 08:00:00',
+                        'item'=>[['code'=>'ENGINE-ORDER','qty'=>9,'status'=>'done','order_unit'=>'pcs']],
+                    ]]
+                    : [];
+                return Http::response(['data'=>$orders,'last_page'=>1]);
+            });
+
+            // The command returns the legacy failure, but the independent Engine phases still finish.
+            $this->artisan('ledger:sync')->assertExitCode(1);
+            $this->assertDatabaseHas('iws_movements', ['plant'=>'engine','code'=>'ENGINE-ORDER','qty'=>9]);
+            $this->assertDatabaseHas('iws_stock_snapshots', ['plant'=>'engine','location'=>'L402','code'=>'ENGINE-STOCK','goods_qty'=>12]);
+        } finally {
+            Carbon::setTestNow();
+        }
+    }
+
     public function test_stock_snapshot_uses_goods_quantity_and_inventory_location(): void
     {
         Http::fake(['*' => Http::response(['collection'=>[

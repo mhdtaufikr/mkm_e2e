@@ -162,6 +162,19 @@ class IwsLedger
     {
         DB::transaction(function () {
             $locations = config('iws.locations');
+            $headers = DB::table('iws_movements')->whereIn('location_id', array_keys($locations))
+                ->select('location_id', 'location')->distinct()->get();
+            foreach ($headers as $header) {
+                $canonical = $locations[$header->location_id];
+                if ($header->location === $canonical) {
+                    continue;
+                }
+                $matches = DB::table('iws_movements')->where('location_id', $header->location_id)
+                    ->where('location', $header->location);
+                (clone $matches)->where('direction', 'inbound')->where('destination', $header->location)
+                    ->update(['destination' => $canonical]);
+                $matches->update(['location' => $canonical]);
+            }
             foreach (['location', 'origin', 'destination', 'transit_location'] as $column) {
                 $unresolvedIds = DB::table('iws_movements')->whereIn($column, array_keys($locations))->distinct()->pluck($column);
                 foreach ($unresolvedIds as $id) {

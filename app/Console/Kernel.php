@@ -15,7 +15,7 @@ class Kernel extends ConsoleKernel
      */
     protected function schedule(Schedule $schedule)
     {
-        $schedule->command('ledger:sync')
+        $schedule->command('ledger:sync --legacy-only')
             ->cron(config('ledger.schedule', '*/30 * * * *'))
             ->timezone(config('ledger.timezone', 'Asia/Jakarta'))
             ->withoutOverlapping(180)
